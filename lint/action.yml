@@ -39,12 +39,16 @@ runs:
       run: |
         # List all Terraform modules
 
-        MODULE_DIRS_JSON=$(find "$MODULES_DIR" -type f -name '*.tf' \
+        # Hidden directories (.terraform, .terragrunt-cache, .github, ...) are not modules
+        MODULE_DIRS=$(find "$MODULES_DIR" -type f -name '*.tf' -not -path '*/.*/*' \
           | xargs -n1 dirname \
-          | sort -u \
-          | jq -Rsrc 'split("\n") | map(select(. != ""))')
+          | sort -u)
+
+        MODULE_DIRS_JSON=$(echo "$MODULE_DIRS" | jq -Rsrc 'split("\n") | map(select(. != ""))')
+        MODULE_DIRS_CSV=$(echo "$MODULE_DIRS" | paste -sd, -)
 
         echo "paths-json=$MODULE_DIRS_JSON" | tee -a "$GITHUB_OUTPUT"
+        echo "paths-csv=$MODULE_DIRS_CSV" | tee -a "$GITHUB_OUTPUT"
     -
       name: Ensure all modules have README.md files
       uses: actions/github-script@v7
@@ -72,10 +76,11 @@ runs:
     -
       name: Generate docs for Terraform modules
       uses: terraform-docs/gh-actions@v1.4.1
+      if: ${{ steps.module-paths.outputs.paths-csv != '' }}
       with:
-        recursive: true
-        working-dir: ${{ inputs.MODULES_DIR }}
-        recursive-path: .
+        # Only the directories that contain Terraform files; recursive mode
+        # would also write a README.md into every other directory
+        working-dir: ${{ steps.module-paths.outputs.paths-csv }}
     -
       name: Detect changes
       id: detect-changes
